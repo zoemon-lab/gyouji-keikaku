@@ -1,0 +1,27 @@
+{
+  "name": "ギョウジケイカク｜行事の実施計画（日程・役割・準備物・雨天時）",
+  "short_name": "ギョウジケイカク",
+  "description": "行事：名前・実施日・予備日・対象・場所・ねらい。日程：時刻・内容・場所・担当・生徒の動き（行を足す・並べかえ・時刻順）、晴れ／雨の2つの日程を切りかえ（雨天時は晴れの日程を写して直す）。役割分担：役割と先生（何人いるか）、先生ごとの担当一覧",
+  "id": "/gyouji-keikaku/",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f4f6f8",
+  "theme_color": "#c2410c",
+  "lang": "ja",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
