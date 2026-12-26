@@ -186,6 +186,63 @@ b.onclick=async()=>{const keys=Object.keys(localStorage).filter(mine);const r=aw
  if(r.v===1){const data={};keys.forEach(k=>data[k]=localStorage.getItem(k));const d=new Date();download(`${slug}_バックアップ_${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}.json`,JSON.stringify({app:slug,at:d.toISOString(),data}))}
  if(r.v===2){const f=await pickFile('.json,application/json');if(!f)return;let o;try{o=JSON.parse(f.text)}catch(e){toast('読みこめないファイルです');return}if(!o||!o.data||(o.app&&o.app!==slug)){toast('このアプリのバックアップではありません');return}if(!await confirmBox('いまのデータをバックアップの内容に置きかえます。よろしいですか？','もどす'))return;Object.keys(localStorage).filter(mine).forEach(k=>localStorage.removeItem(k));Object.entries(o.data).forEach(([k,v])=>{if(mine(k))localStorage.setItem(k,v)});location.reload()}}})();
 
+/*OS 打ってすぐ別のらんやボタンを押しても、1回目で効くようにする
+  ・らんを出るときの作り直し（change → render）は、押し終わるまで待つ
+  ・作り直すときも、いま使っている物（押した相手・入ったばかりのらん・動かしているつまみや日付・打っている途中のらん）だけは消さずに残し、まわりを新しくする
+  ・残せないときは、新しい画面の同じ相手にとどけ直す。それもなければ、いままでどおり */
+(function(){const IH=Object.getOwnPropertyDescriptor(Element.prototype,'innerHTML');if(!IH)return;
+let draw=null;try{if(typeof render==='function')draw=render}catch(e){}
+const on=(t,f,c=true)=>window.addEventListener(t,f,c);
+const FLD='input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=reset]):not([type=file]),textarea,select,[contenteditable]:not([contenteditable=false])',fld=e=>!!e&&e.nodeType===1&&e.matches(FLD);
+const typ=e=>fld(e)&&!/^(range|color|date|time|month|week|datetime-local|select-one|select-multiple)$/.test(e.type),knob=e=>/^(range|color|date|time|month|week|datetime-local)$/.test(e.target.type),use=e=>fld(e)&&e.tagName!=='SELECT'?e:null; // 字を打つらんか／つまみ・日付・時刻か（どれも、1つ動かすたびに change が来る）
+let hot=null,act=null,comp=false,press=null,out=false,ent=false,tab=false,wait=null,free=null; // 入ったばかりのらん（Tab で進んだ物も）／打っている途中のらん／変換中か／いまの押し／らんを出る途中か／Enterか／Tabか／待っている作り直し／残す仕かけをはずす関数
+const own=new WeakSet();Element.prototype.addEventListener=function(...a){own.add(this);return EventTarget.prototype.addEventListener.apply(this,a)}; // じかに聞き手をつけた物は残さない（作り直しのたびに二重につくため）
+const names=(e,w)=>[...e.attributes].filter(a=>/^(id|name|data-.+)$/.test(a.name)).map(a=>a.name+'='+(w&&a.name==='data-copy'&&a.value.length>30?'':a.value)).sort().join('|');
+// root の中の el を「名前のある親＋そこからの道すじ」で言いあらわし、別の中身から同じ物をさがす関数を返す。「コピー」ボタンが持っている長い文は、打った字で変わるので、見つからないときだけ中身のちがいを見ない（w）
+function spot(el,root,w){const path=[];let q=el;while(q!==root&&!names(q)){path.unshift([...q.parentNode.children].indexOf(q));q=q.parentNode}
+ const k=q===root?'':names(q,w),same=r=>[...r.querySelectorAll(q.tagName)].filter(e=>names(e,w)===k),L=k?same(root):[],i=L.indexOf(q),z=!w&&k&&k!==names(q,1)&&spot(el,root,1);
+ return r=>{const m=find(r);return m||z&&z(r)||null};
+ function find(r){let m=r;if(k){const C=same(r);if(C.length!==L.length)return null;m=C[i]}for(const j of path)m=m&&m.children[j];return m&&m.tagName===el.tagName&&m.type===el.type?m:null}}
+const attrs=(o,n)=>{for(const a of [...o.attributes])if(!n.hasAttribute(a.name)&&!(a.name==='open'&&o.tagName==='DETAILS'))o.removeAttribute(a.name);for(const a of n.attributes)if(o.getAttribute(a.name)!==a.value)o.setAttribute(a.name,a.value)};
+// p の中身を h に入れかえる。el とその親だけは、いまの物を残す
+function swap(p,h,el){const t=p.cloneNode(false);IH.set.call(t,h);const m=spot(el,p)(t);if(!m||el.tagName==='CANVAS')return false;const L=[];let o=el,n=m;
+ while(o!==p&&n!==t){if(o.tagName!==n.tagName||own.has(o))return false;L.push([o,n]);o=o.parentNode;n=n.parentNode}if(o!==p||n!==t)return false;
+ const f=fld(el),v=m.value,si=m.selectedIndex,ck=el.checked;if((!f||si!=null)&&el.innerHTML!==m.innerHTML)el.replaceChildren(...m.childNodes);
+ for(const [a,b] of L){const P=a.parentNode,Q=b.parentNode;while(a.previousSibling)a.previousSibling.remove();while(a.nextSibling)a.nextSibling.remove();while(Q.firstChild!==b)P.insertBefore(Q.firstChild,a);while(b.nextSibling)P.appendChild(b.nextSibling);attrs(a,b)}
+ if(el.tagName==='TEXTAREA'&&el.defaultValue!==m.defaultValue)el.defaultValue=m.defaultValue;if(si!=null){if(el.selectedIndex!==si)el.selectedIndex=si}else if(f&&v!=null&&el.value!==v&&!comp)el.value=v;if(ck!=null&&el.checked!==ck)el.checked=ck;return true}
+// el を残す仕かけをかける。free() ではずし、残った el か、新しい画面の同じ相手を返す
+function hold(el){if(free||!el||!el.isConnected||el===document.body||!document.body.contains(el))return;const U=[],at=spot(el,document.body);
+ for(let p=el.parentNode;p!==document.body;p=p.parentNode)U.push(p);
+ U.forEach(p=>Object.defineProperty(p,'innerHTML',{configurable:true,get(){return IH.get.call(p)},set(h){let ok=false;if(p.isConnected&&p.contains(el))try{ok=swap(p,h,el)}catch(e){}if(!ok)IH.set.call(p,h)}}));
+ free=()=>{free=null;U.forEach(p=>{delete p.innerHTML});return el.isConnected?el:at(document.body)}}
+function keep(el,f){if(free||!el)return f();const fo=document.activeElement===el;let s=null;try{s=[el.selectionStart,el.selectionEnd]}catch(e){}hold(el);
+ try{return f()}finally{const n=free?free():el;if(n!==el&&hot===el)hot=n;if(n&&fo){if(document.activeElement!==n)n.focus({preventScroll:true});if(s&&s[0]!=null&&!comp&&n.selectionStart!==s[0])try{n.setSelectionRange(...s)}catch(e){}}}}
+function flush(){if(!wait)return;const w=wait,x=scrollX,y=scrollY,a=document.activeElement;wait=null;keep(hot||a!==document.body&&a,()=>draw(...w));if(scrollX!==x||scrollY!==y)scrollTo(x,y)}
+function rest(){flush();if(free)free();press=null}
+if(draw)render=function(...a){if(out){if(!wait&&!press)setTimeout(rest,0);wait=a;return}wait=null;return keep(hot||(comp||!window.event)&&act===document.activeElement&&act,()=>draw(...a))}; // 打っている途中のらんを残すのは、変換中と、少しおくれて作り直すとき（タイマーなど）だけ
+// h の上に窓などがかぶさっているか（小さなお知らせは数えない）
+function cover(h,x,y){const r=h.getBoundingClientRect(),c=(v,a,b)=>Math.max(a+1,Math.min(b-1,v));let q=document.elementFromPoint(c(x,r.left,r.right),c(y,r.top,r.bottom));if(!q)return true;
+ for(;q&&!q.contains(h)&&!h.contains(q);q=q.parentElement){const b=q.getBoundingClientRect();if(q.tagName==='DIALOG'||b.width>innerWidth*.9&&b.height>innerHeight*.9)return true}return false}
+// 押し終わり：待たせた作り直しをして、押した相手に1回だけ click をとどける
+function fin(e){const p=press;if(!p)return;flush();const h=free?free():p.el,hit=!!e&&p.el.contains(e.target);press=null;if(!p.on||p.far&&!hit)return;
+ const f=fld(h),c=h&&h.closest('button,input,select,textarea'),no=!h||!!c&&c.disabled,a=document.activeElement,mv=h!==p.el||!hit&&!h.contains(document.elementFromPoint(p.x,p.y));if(f)hot=h;
+ if(mv&&h&&cover(h,p.x,p.y))return;if(e&&(mv||no)){e.stopImmediatePropagation();e.preventDefault()}if(no)return; // mv：入れかわった・ずれた・お知らせが重なった　no：なくなった・押せなくなった
+ if(mv&&!f){if(!p.b)h.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,composed:true,view:window,detail:1,clientX:p.x,clientY:p.y}));return}
+ if(f&&(a===document.body||a===p.a)){h.focus();try{h.setSelectionRange(h.value.length,h.value.length)}catch(x){}}}
+on('mousedown',e=>{if(press)rest();const a=document.activeElement,el=e.target;ent=tab=false;press={el,a,x:e.clientX,y:e.clientY,b:e.button,on:typ(a)&&!a.contains(el)};if(press.on)hold(el)});
+on('contextmenu',()=>{if(press)press.b=2});
+on('mouseup',e=>{const p=press;if(!p)return;p.far=Math.hypot(e.clientX-p.x,e.clientY-p.y)>9;setTimeout(()=>{if(press===p)fin(null)},0)});
+on('click',e=>{if(e.isTrusted&&!out)fin(e)});
+on('mousemove',e=>{if(press&&!e.buttons)rest()});
+['blur','dragend'].forEach(t=>on(t,e=>{if(press&&(e.target===window||t==='dragend'))rest()}));
+on('change',e=>{out=e.isTrusted&&!ent&&typ(e.target)&&document.activeElement!==e.target;if(out)setTimeout(()=>{out=false},0)});
+on('change',()=>{out=false},false);
+on('focusin',e=>{comp=false;if(!out)hot=tab||fld(e.target)?e.target:null});
+on('focusout',e=>{if(e.target===hot)hot=null;act=null;comp=false});
+on('keydown',e=>{ent=e.key==='Enter';tab=e.key==='Tab';hot=null;act=ent&&!e.isComposing&&e.keyCode!==229?null:use(e.target)});on('keyup',()=>{ent=false});
+on('input',e=>{hot=null;act=use(e.target)});on('compositionstart',e=>{hot=null;act=e.target;comp=true});on('compositionend',()=>{comp=false});
+['input','change'].forEach(t=>{on(t,e=>{if(knob(e)){hold(e.target);setTimeout(()=>{if(free&&!press)free()},0)}});on(t,e=>{if(free&&knob(e)&&!(press&&press.on))free()},false)});
+})();/*/OS*/
 /* ===== このアプリ ===== */
 const KEY='gyouji-keikaku.v1';
 const TPL={運動会:{aim:'全員が力を出し合い、協力する喜びを味わう。',sc:[['8:20','集合・準備','グラウンド','係の先生','係の生徒は持ち場へ'],['8:45','開会式','グラウンド','教務','整列'],['9:10','100m走','トラック','体育科',''],['10:00','学年種目','グラウンド','学年主任',''],['11:30','応援合戦','グラウンド','生徒会担当',''],['12:00','昼食','教室','担任',''],['13:00','リレー','トラック','体育科',''],['14:30','閉会式','グラウンド','教務',''],['15:00','片付け','','全員','係ごとに']],rain:[['8:20','朝の会','教室','担任',''],['8:45','学年種目（体育館）','体育館','学年主任',''],['12:00','昼食','教室','担任',''],['13:00','通常授業','','','']],ro:[['総務・放送','2'],['用具','3'],['決勝審判','3'],['出発','1'],['救護','1'],['招集','2'],['駐車場・受付','2']],it:[['ライン引き・石灰','2'],['スターターピストル','1'],['テント','6'],['救急セット','2'],['得点板','1'],['放送機材','1']],tk:[['実施案を職員会議に',30],['保護者への案内を配る',21],['係分担を決める',21],['練習計画',20],['用具の点検',7],['テント・ライン',1],['前日の準備',1]],sa:'熱中症対策（水分補給の時間・テント）。けが人は救護テントへ、重いときは養護教諭→管理職→救急車。'},遠足:{aim:'集団行動のきまりを守り、自然や文化にふれる。',sc:[['8:00','学校集合・出発式','体育館','学年主任',''],['8:30','出発','','',''],['10:00','到着・班別活動','','担任',''],['12:00','昼食','','',''],['14:00','集合・出発','','',''],['15:30','学校着・解散','','','']],rain:[['8:00','登校','教室','担任',''],['8:45','通常授業','','','']],ro:[['引率責任者','1'],['各クラス引率','4'],['救護','1'],['学校待機','1']],it:[['救急セット','2'],['名簿','4'],['旗','2'],['携帯電話','4']],tk:[['下見',30],['バス・施設の予約',45],['保護者への案内',21],['しおり作成',14],['班決め',14],['前日の天気で実施判断',1]],sa:'班行動は必ず3人以上。集合時刻を守る。迷子・けがは引率責任者へ連絡。'},避難訓練:{aim:'災害時に安全に避難する方法を身につける。',sc:[['10:30','訓練放送（地震・火災）','','教頭',''],['10:31','机の下へ（一次避難）','教室','担任',''],['10:33','避難開始','','担任','おさない・はしらない・しゃべらない・もどらない'],['10:40','人員確認・報告','グラウンド','学年主任',''],['10:45','講評','グラウンド','校長',''],['10:55','教室へ','','','']],rain:[['10:30','放送で一次避難のみ','教室','担任','']],ro:[['放送','1'],['人員確認','3'],['初期消火','2'],['逃げ遅れ確認','2'],['記録','1']],it:[['ハンドマイク','1'],['名簿・報告カード','6'],['ストップウォッチ','1'],['消火器（訓練用）','1']],tk:[['消防署へ連絡',14],['実施案を職員会議に',14],['避難経路の確認',7],['生徒への事前指導',1]],sa:'訓練であることを事前に伝えない学級がある場合は配慮。体調不良者は先に移動。'},授業参観:{aim:'学校での学習のようすを保護者に見ていただく。',sc:[['13:30','受付','玄関','PTA担当',''],['13:45','授業参観','各教室','担任',''],['14:40','学級懇談会','各教室','担任',''],['15:30','終了','','','']],rain:[],ro:[['受付','2'],['駐輪場','1'],['校内案内','1']],it:[['受付名簿','1'],['スリッパ','40'],['案内表示','10']],tk:[['案内文を配る',21],['出欠の回収',10],['懇談会の資料',3],['教室の掲示',1]],sa:'不審者対応：受付で名札を配る。'},文化祭:{aim:'日ごろの学習の成果を発表し、表現する喜びを味わう。',sc:[['8:30','開会式','体育館','生徒会担当',''],['9:00','ステージ発表','体育館','','学年ごとに'],['12:00','昼食','教室','',''],['13:00','展示見学','各教室','',''],['14:30','閉会式','体育館','','']],rain:[],ro:[['ステージ進行','2'],['照明・音響','2'],['展示','3'],['受付','2']],it:[['プログラム','300'],['マイク','4'],['展示パネル','20']],tk:[['出し物を決める',45],['会場の割り当て',30],['プログラム作成',14],['リハーサル',3],['会場準備',1]],sa:'暗転時の移動は誘導係が付く。'},校外学習:{aim:'実際に見学・体験して学習を深める。',sc:[['8:15','集合','玄関','学年主任',''],['8:30','出発','','',''],['9:30','見学','','',''],['12:00','昼食','','',''],['14:30','学校着','','','']],rain:[],ro:[['引率責任者','1'],['引率','3']],it:[['名簿','3'],['救急セット','1']],tk:[['見学先へ依頼',30],['保護者への案内',21],['事前学習',7]],sa:'交通ルールを守る。'}};
